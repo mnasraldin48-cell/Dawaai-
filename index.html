@@ -61,11 +61,12 @@ function patient(u){
  stops.push(db.collection('requests').where('owner','==',u.uid).onSnapshot(s=>{
   clear();list.textContent='';
   s.docs.sort((a,b)=>b.data().at-a.data().at).forEach(doc=>{
-   const r=doc.data(),c=box(list);el('b',r.med,c);el('p',STEPS[r.status]+(r.how?' | '+r.how:''),c);
+   const r=doc.data(),c=box(list);el('b',r.med,c);const state=el('p',STEPS[r.status]+(r.how?' | '+r.how:''),c);
    if(r.picked)return;
    const addr=input(c,'العنوان (للتوصيل)'),offers=el('div','',c);
    inner.push(doc.ref.collection('offers').onSnapshot(os=>{
     offers.textContent='';
+    state.textContent=os.empty?STEPS[0]:'وصلت عروض، اختر طريقة الاستلام';
     os.forEach(o=>{
      const x=o.data(),take=async how=>{
       if(how==='توصيل'){if(!addr.value.trim())return msg.textContent='اكتب العنوان';await doc.ref.collection('private').doc('contact').update({address:addr.value.trim()})}
