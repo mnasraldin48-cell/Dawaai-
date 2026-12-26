@@ -4,15 +4,29 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>دوائي</title>
 <style>
-body{margin:0;background:#eef4f5;color:#102a35;font:16px/1.6 system-ui}
-main{max-width:430px;margin:auto;padding:16px}h1{color:#086b78;margin:0}
-input,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:4px 0;border-radius:12px;border:1px solid #cbdde0}
-button{background:#086b78;color:#fff;font-weight:700}
-.box{background:#fff;border-radius:16px;padding:14px;margin:10px 0}
-#msg{color:#a12b2b}
+:root{color-scheme:light;--bg:#f2f6f5;--card:#fff;--ink:#12302f;--line:#d5e3e1;--main:#0b6e69;--on:#fff;--soft:#e2f1ee;--err:#a12b2b}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0e1a1a;--card:#172626;--ink:#e6f2f0;--line:#2c4341;--main:#4fc3b5;--on:#06201d;--soft:#1f3836;--err:#ff9b9b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui}
+main{max-width:430px;margin:auto;padding:0 14px 32px}
+header{background:var(--main);color:var(--on);margin:0 -14px 14px;padding:20px 18px;border-radius:0 0 24px 24px}
+h1{margin:0;font-size:30px}header p{margin:0;opacity:.9}
+input,button{width:100%;font:inherit;padding:13px;margin:5px 0;border-radius:12px;border:1.5px solid var(--line)}
+input{background:var(--card);color:var(--ink)}
+input:focus,button:focus-visible{outline:3px solid var(--main);outline-offset:1px}
+button{background:var(--main);border-color:var(--main);color:var(--on);font-weight:700}
+button.alt{background:transparent;color:var(--main)}
+button:disabled{opacity:.5}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0}
+.box p{margin:8px 0}.box b{font-size:19px}
+.st{display:table;background:var(--soft);border-radius:99px;padding:3px 12px;font-size:14px}
+.price{font-weight:700;border-top:1px solid var(--line);padding-top:10px}
+main>div>b{display:block;font-size:18px;margin-top:20px}
+[data-empty]:empty::after{content:attr(data-empty);display:block;text-align:center;opacity:.65;padding:18px}
+#msg{color:var(--err);font-weight:700}
 </style>
 </head>
-<body><main><h1>دوائي</h1><p id="msg" role="alert"></p><div id="view">جارٍ التحميل…</div></main>
+<body><main><header><h1>دوائي</h1><p>اطلب دواءك، والصيدليات ترد عليك</p></header><p id="msg" role="alert"></p><div id="view">جارٍ التحميل…</div></main>
 <script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"></script>
@@ -28,10 +42,11 @@ firebase.initializeApp({
 const auth=firebase.auth(),db=firebase.firestore(),view=document.getElementById('view'),msg=document.getElementById('msg');
 const STEPS=['بانتظار العروض','تم تأكيد الطلب','يجري التجهيز','في الطريق أو جاهز','تم التسليم'];
 let stops=[];
-const fail=e=>msg.textContent='حدث خطأ: '+(e.code||e.message);
+const ERR={'auth/invalid-email':'اكتب بريداً إلكترونياً صحيحاً','auth/invalid-credential':'البريد أو كلمة المرور غير صحيحة','auth/email-already-in-use':'هذا البريد مسجل، اضغط دخول','auth/weak-password':'كلمة المرور 6 أحرف على الأقل','auth/missing-password':'اكتب كلمة المرور','auth/network-request-failed':'تحقق من الإنترنت'};
+const fail=e=>msg.textContent=ERR[e.code]||'حدث خطأ: '+(e.code||e.message);
 const el=(tag,text,parent)=>{const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n};
 const input=(p,label,type='text')=>{const i=el('input','',p);i.placeholder=label;i.type=type;return i};
-const button=(p,text,fn)=>{const b=el('button',text,p);b.onclick=async()=>{msg.textContent='';b.disabled=true;try{await fn()}catch(e){fail(e)}b.disabled=false};return b};
+const button=(p,text,fn)=>{const b=el('button',text,p);if(['خروج','إنشاء حساب','استلام بنفسي'].includes(text))b.className='alt';b.onclick=async()=>{msg.textContent='';b.disabled=true;try{await fn()}catch(e){fail(e)}b.disabled=false};return b};
 const box=p=>{const d=el('div','',p);d.className='box';return d};
 const stop=()=>{stops.forEach(f=>f());stops=[]};
 
@@ -56,12 +71,12 @@ function patient(u){
   b.set(ref.collection('private').doc('contact'),{phone:phone.value.trim(),address:''});
   await b.commit();med.value='';
  });
- const list=el('div','',view);button(view,'خروج',()=>auth.signOut());
+ const list=el('div','',view);list.dataset.empty='لا توجد طلبات بعد. اكتب اسم الدواء وأرسل.';button(view,'خروج',()=>auth.signOut());
  let inner=[];const clear=()=>{inner.forEach(x=>x());inner=[]};stops.push(clear);
  stops.push(db.collection('requests').where('owner','==',u.uid).onSnapshot(s=>{
   clear();list.textContent='';
   s.docs.sort((a,b)=>b.data().at-a.data().at).forEach(doc=>{
-   const r=doc.data(),c=box(list);el('b',r.med,c);const state=el('p',STEPS[r.status]+(r.how?' | '+r.how:''),c);
+   const r=doc.data(),c=box(list);el('b',r.med,c);const state=el('p',STEPS[r.status]+(r.how?' | '+r.how:''),c);state.className='st';
    if(r.picked)return;
    const addr=input(c,'العنوان (للتوصيل)'),offers=el('div','',c);
    inner.push(doc.ref.collection('offers').onSnapshot(os=>{
@@ -72,7 +87,7 @@ function patient(u){
       if(how==='توصيل'){if(!addr.value.trim())return msg.textContent='اكتب العنوان';await doc.ref.collection('private').doc('contact').update({address:addr.value.trim()})}
       await doc.ref.update({picked:o.id,how,status:1});
      };
-     el('p',x.name+': '+x.price+' جنيه',offers);
+     el('p',x.name+': '+x.price+' جنيه',offers).className='price';
      button(offers,'توصيل',()=>take('توصيل'));button(offers,'استلام بنفسي',()=>take('استلام'));
     });
    },fail));
@@ -82,8 +97,8 @@ function patient(u){
 
 function pharmacy(u,name){
  el('p',name,view);
- el('b','طلبات جديدة',view);const open=el('div','',view);
- el('b','طلبات اختارتك',view);const mine=el('div','',view);
+ el('b','طلبات جديدة',view);const open=el('div','',view);open.dataset.empty='لا توجد طلبات جديدة الآن';
+ el('b','طلبات اختارتك',view);const mine=el('div','',view);mine.dataset.empty='لم يخترك أحد بعد';
  button(view,'خروج',()=>auth.signOut());
  stops.push(db.collection('requests').where('picked','==','').onSnapshot(s=>{
   open.textContent='';
