@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دوائي</title>
+<style>
+body{margin:0;background:#eef4f5;color:#102a35;font:16px/1.6 system-ui}
+main{max-width:430px;margin:auto;padding:16px}h1{color:#086b78;margin:0}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:4px 0;border-radius:12px;border:1px solid #cbdde0}
+button{background:#086b78;color:#fff;font-weight:700}
+.box{background:#fff;border-radius:16px;padding:14px;margin:10px 0}
+#msg{color:#a12b2b}
+</style>
+</head>
+<body><main><h1>دوائي</h1><p id="msg" role="alert"></p><div id="view">جارٍ التحميل…</div></main>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+ apiKey:"AIzaSyBC616faNsR3SSOhYddXnX8PU-Vm8T_POA",
+ authDomain:"dawaai-91c22.firebaseapp.com",
+ projectId:"dawaai-91c22",
+ storageBucket:"dawaai-91c22.firebasestorage.app",
+ messagingSenderId:"163685684175",
+ appId:"1:163685684175:web:967795b9d9b235853b38ba"
+});
+const auth=firebase.auth(),db=firebase.firestore(),view=document.getElementById('view'),msg=document.getElementById('msg');
+const STEPS=['بانتظار العروض','تم تأكيد الطلب','يجري التجهيز','في الطريق أو جاهز','تم التسليم'];
+let stops=[];
+const fail=e=>msg.textContent='حدث خطأ: '+(e.code||e.message);
+const el=(tag,text,parent)=>{const n=document.createElement(tag);if(text)n.textContent=text;parent.append(n);return n};
+const input=(p,label,type='text')=>{const i=el('input','',p);i.placeholder=label;i.type=type;return i};
+const button=(p,text,fn)=>{const b=el('button',text,p);b.onclick=async()=>{msg.textContent='';b.disabled=true;try{await fn()}catch(e){fail(e)}b.disabled=false};return b};
+const box=p=>{const d=el('div','',p);d.className='box';return d};
+const stop=()=>{stops.forEach(f=>f());stops=[]};
+
+auth.onAuthStateChanged(async u=>{
+ stop();view.textContent='';
+ if(!u)return login();
+ try{const ph=await db.doc('pharmacies/'+u.uid).get();ph.exists?pharmacy(u,ph.data().name):patient(u)}catch(e){fail(e)}
+});
+
+function login(){
+ const d=box(view),m=input(d,'البريد الإلكتروني','email'),p=input(d,'كلمة المرور (6 أحرف على الأقل)','password');
+ button(d,'دخول',()=>auth.signInWithEmailAndPassword(m.value.trim(),p.value));
+ button(d,'إنشاء حساب',()=>auth.createUserWithEmailAndPassword(m.value.trim(),p.value));
+}
+
+function patient(u){
+ const f=box(view),med=input(f,'اسم الدواء'),area=input(f,'الحي'),phone=input(f,'رقم الهاتف','tel');
+ button(f,'إرسال للصيدليات',async()=>{
+  if(!med.value.trim()||!area.value.trim()||!phone.value.trim())return msg.textContent='املأ كل الخانات';
+  const ref=db.collection('requests').doc(),b=db.batch();
+  b.set(ref,{owner:u.uid,med:med.value.trim(),area:area.value.trim(),picked:'',status:0,how:'',at:Date.now()});
+  b.set(ref.collection('private').doc('contact'),{phone:phone.value.trim(),address:''});
+  await b.commit();med.value='';
+ });
+ const list=el('div','',view);button(view,'خروج',()=>auth.signOut());
+ let inner=[];const clear=()=>{inner.forEach(x=>x());inner=[]};stops.push(clear);
+ stops.push(db.collection('requests').where('owner','==',u.uid).onSnapshot(s=>{
+  clear();list.textContent='';
+  s.docs.sort((a,b)=>b.data().at-a.data().at).forEach(doc=>{
+   const r=doc.data(),c=box(list);el('b',r.med,c);const state=el('p',STEPS[r.status]+(r.how?' | '+r.how:''),c);
+   if(r.picked)return;
+   const addr=input(c,'العنوان (للتوصيل)'),offers=el('div','',c);
+   inner.push(doc.ref.collection('offers').onSnapshot(os=>{
+    offers.textContent='';
+    state.textContent=os.empty?STEPS[0]:'وصلت عروض، اختر طريقة الاستلام';
+    os.forEach(o=>{
+     const x=o.data(),take=async how=>{
+      if(how==='توصيل'){if(!addr.value.trim())return msg.textContent='اكتب العنوان';await doc.ref.collection('private').doc('contact').update({address:addr.value.trim()})}
+      await doc.ref.update({picked:o.id,how,status:1});
+     };
+     el('p',x.name+': '+x.price+' جنيه',offers);
+     button(offers,'توصيل',()=>take('توصيل'));button(offers,'استلام بنفسي',()=>take('استلام'));
+    });
+   },fail));
+  });
+ },fail));
+}
+
+function pharmacy(u,name){
+ el('p',name,view);
+ el('b','طلبات جديدة',view);const open=el('div','',view);
+ el('b','طلبات اختارتك',view);const mine=el('div','',view);
+ button(view,'خروج',()=>auth.signOut());
+ stops.push(db.collection('requests').where('picked','==','').onSnapshot(s=>{
+  open.textContent='';
+  s.forEach(doc=>{
+   const r=doc.data(),c=box(open);el('p',r.med+' | '+r.area,c);
+   const price=input(c,'السعر','number');
+   button(c,'متوفر، أرسل السعر',async()=>{
+    if(!(+price.value>0))return msg.textContent='اكتب السعر';
+    await doc.ref.collection('offers').doc(u.uid).set({name,price:+price.value});
+    c.textContent='تم إرسال عرضك';
+   });
+  });
+ },fail));
+ stops.push(db.collection('requests').where('picked','==',u.uid).onSnapshot(s=>{
+  mine.textContent='';
+  s.forEach(doc=>{
+   const r=doc.data(),c=box(mine);el('p',r.med+' | '+r.how+' | '+STEPS[r.status],c);
+   const info=el('p','',c);
+   doc.ref.collection('private').doc('contact').get().then(p=>info.textContent=p.data().phone+' '+p.data().address).catch(fail);
+   if(r.status<4)button(c,'التالي: '+STEPS[r.status+1],()=>doc.ref.update({status:r.status+1}));
+  });
+ },fail));
+}
+</script>
+</body>
+</html>
