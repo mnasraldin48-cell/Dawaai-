@@ -25,7 +25,19 @@ main>div>b{display:block;font-size:18px;margin-top:20px}
 [data-empty]:empty::after{content:attr(data-empty);display:block;text-align:center;opacity:.65;padding:18px}
 #msg{color:var(--err);font-weight:700}
 </style>
-</head>
+</head><script>
+new MutationObserver(()=>{
+  const q='input[placeholder^="العنوان"]';
+  document.querySelectorAll(q).forEach(i=>{
+    let c=i.parentElement;
+    while(c.parentElement && c.parentElement!==document.body
+      && c.parentElement.querySelectorAll(q).length<2
+      && !c.parentElement.querySelector('input[placeholder="اسم الدواء"]'))
+      c=c.parentElement;
+    i.style.display=c.textContent.includes('بانتظار العروض')?'none':'';
+  });
+}).observe(document.body,{childList:true,subtree:true,characterData:true});
+</script>
 <body><main><header><h1>دوائي</h1><p>اطلب دواءك، والصيدليات ترد عليك</p></header><p id="msg" role="alert"></p><div id="view">جارٍ التحميل…</div></main>
 <script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
